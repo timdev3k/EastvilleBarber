@@ -22,7 +22,10 @@ export async function login(body: Record<string, string>) {
   const { data: cek } = await db.from("login_gagal").select("*").eq("username", username).maybeSingle()
   if (cek?.kunci_sampai && new Date(cek.kunci_sampai) > new Date()) return gagal(PESAN_KUNCI)
 
-  const { data: user, error: errUser } = await db.from("users").select("*").ilike("username", username).maybeSingle()
+  const aman = /^[a-z0-9._@-]+$/.test(username)
+  const { data: user, error: errUser } = aman
+    ? await db.from("users").select("*").ilike("username", username.replace(/[\\%_]/g, "\\$&")).maybeSingle()
+    : { data: null, error: null }
   if (errUser) throw new Error("DB: " + errUser.message)
 
   // Username tak dikenal dan PIN salah diperlakukan sama (pesan, hitungan percobaan, kunci), supaya
