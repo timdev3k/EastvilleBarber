@@ -11,10 +11,12 @@ import { DemoNotice } from "../../components/common/DemoNotice"
 import { ConfirmModal } from "../../components/common/ConfirmModal"
 import { Icon } from "../../components/common/Icon"
 import { ExportModal } from "../../components/common/ExportModal"
+import { SearchSelect } from "../../components/common/SearchSelect"
 import { dokumenLaporanKeuangan, dokumenPengeluaran } from "../../utils/dokumenEkspor"
 import {
   Button,
   CalendarPicker,
+  LoadingState,
   PageTitle,
   rupiah,
   ErrorState,
@@ -289,8 +291,10 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
   // Edit expense state
   const [editingExpense, setEditingExpense] = useState<ExpenseRecord | null>(null)
   const [editDate, setEditDate] = useState("")
+  const [editCategory, setEditCategory] = useState<string>("Lain-lain")
   const [editDesc, setEditDesc] = useState("")
   const [editAmount, setEditAmount] = useState("")
+  const [expFormError, setExpFormError] = useState("")
 
   function formatShortDate(iso: string) {
     try {
@@ -307,17 +311,23 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
   function handleOpenEditExpense(row: ExpenseRecord) {
     setEditingExpense(row)
     setEditDate(row.dateIso || isoDate(new Date()))
+    setEditCategory(row.category || "Lain-lain")
     setEditDesc(row.description)
     setEditAmount(row.amount ? rupiah(row.amount) : "")
+    setExpFormError("")
   }
 
   async function handleSaveEditExpense(e: React.FormEvent) {
     e.preventDefault()
     if (!editingExpense) return
     const parsedAmount = Number(editAmount.replace(/\D/g, "")) || 0
-    if (!parsedAmount || !editDesc.trim()) return
+    if (!parsedAmount || !editDesc.trim()) {
+      setExpFormError("Keterangan dan jumlah wajib diisi.")
+      return
+    }
     if (simpanPengeluaran.current) return
     simpanPengeluaran.current = true
+    setExpFormError("")
 
     const targetId = editingExpense.id
     const updatedDesc = editDesc.trim()
@@ -328,6 +338,7 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
         await apiPengeluaran.update({
           id: targetId,
           tanggal: editDate,
+          kategori: editCategory,
           deskripsi: updatedDesc,
           jumlah: parsedAmount,
         })
@@ -339,7 +350,7 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
         setData(updatedKeuangan)
         setEditingExpense(null)
       } catch (err) {
-        window.alert(
+        setExpFormError(
           err instanceof Error ? err.message : "Gagal menyimpan perubahan.",
         )
       } finally {
@@ -355,6 +366,7 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
               ...item,
               dateIso: editDate,
               date: updatedDisplayDate,
+              category: editCategory as ExpenseRecord["category"],
               description: updatedDesc,
               amount: parsedAmount,
             }
@@ -422,18 +434,6 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
       batal = true
     }
   }, [mode, tanggal, bulan])
-  const gagalMuat = Boolean(getToken()) && !live && Boolean(liveError)
-  if (gagalMuat) {
-    return (
-      <div className="content">
-        <ErrorState
-          title="Laporan gagal dimuat"
-          message={liveError}
-          onRetry={() => setReloadKey((k) => k + 1)}
-        />
-      </div>
-    )
-  }
 
   const juta = (n: number) => rupiah(n)
   const rentang = rentangLaporan(mode, tanggal, bulan)
@@ -452,9 +452,13 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
   async function handleCreateExpense(e: FormEvent) {
     e.preventDefault()
     const parsedAmount = Number(expAmount.replace(/\D/g, "")) || 0
-    if (!parsedAmount || !expDescription.trim()) return
+    if (!parsedAmount || !expDescription.trim()) {
+      setExpFormError("Keterangan dan harga wajib diisi.")
+      return
+    }
     if (simpanPengeluaran.current) return
     simpanPengeluaran.current = true
+    setExpFormError("")
 
     if (live) {
       try {
@@ -474,7 +478,7 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
         setExpDescription("")
         setExpenseFormOpen(false)
       } catch (err) {
-        window.alert(
+        setExpFormError(
           err instanceof Error ? err.message : "Gagal menyimpan pengeluaran.",
         )
       } finally {
@@ -613,6 +617,27 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
     { key: "omzet", icon: "wallet", tone: "dark", label: "Sisa Bersih", value: data.sisa, detail: data.pemasukan > 0 ? `${persenSisa}% pemasukan` : "Belum ada" },
   ] as const
 
+  const gagalMuat = Boolean(getToken()) && !live && Boolean(liveError)
+  if (gagalMuat) {
+    return (
+      <div className="content">
+        <ErrorState
+          title="Laporan gagal dimuat"
+          message={liveError}
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
+      </div>
+    )
+  }
+
+  if (Boolean(getToken()) && !live && !liveError) {
+    return (
+      <div className="content">
+        <LoadingState message="Memuat laporan keuangan..." />
+      </div>
+    )
+  }
+
   return (
     <div className="content report-page">
       <DemoNotice live={live} error={liveError} />
@@ -732,7 +757,10 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
               </div>
               <Button
                 className="primary-button expense-add-button"
-                onClick={() => setExpenseFormOpen(true)}
+                onClick={() => {
+                  setExpFormError("")
+                  setExpenseFormOpen(true)
+                }}
               >
                 <Icon name="plus" />
                 <span>Tambah</span>
@@ -914,6 +942,18 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
               </label>
               <div className="lk-exp-fields">
                 <label>
+                  <span>Kategori</span>
+                  <SearchSelect
+                    aria-label="Kategori pengeluaran"
+                    value={expCategory}
+                    onChange={(e) => setExpCategory(e.target.value)}
+                  >
+                    {(["Perlengkapan", "Listrik", "Air", "Sewa", "Lain-lain"] as const).map((k) => (
+                      <option key={k} value={k}>{k}</option>
+                    ))}
+                  </SearchSelect>
+                </label>
+                <label>
                   <span>Keterangan</span>
                   <input
                     placeholder="Misal: Beli sabun cuci rambut 2 botol"
@@ -935,6 +975,12 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
                     required
                   />
                 </label>
+                {expFormError && (
+                  <div className="info-banner" role="alert">
+                    <Icon name="alert" />
+                    <span>{expFormError}</span>
+                  </div>
+                )}
                 <div className="lk-exp-actions is-single">
                   <Button className="primary-button" type="submit">
                     Simpan
@@ -979,6 +1025,18 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
               </label>
               <div className="lk-exp-fields">
                 <label>
+                  <span>Kategori</span>
+                  <SearchSelect
+                    aria-label="Kategori pengeluaran"
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                  >
+                    {(["Perlengkapan", "Listrik", "Air", "Sewa", "Lain-lain"] as const).map((k) => (
+                      <option key={k} value={k}>{k}</option>
+                    ))}
+                  </SearchSelect>
+                </label>
+                <label>
                   <span>Keterangan</span>
                   <input
                     placeholder="Misal: Beli sabun cuci rambut 2 botol"
@@ -1000,6 +1058,12 @@ export function ReportsPage({ currentUser, role, onNavigate }: {
                     required
                   />
                 </label>
+                {expFormError && (
+                  <div className="info-banner" role="alert">
+                    <Icon name="alert" />
+                    <span>{expFormError}</span>
+                  </div>
+                )}
                 <div className="lk-exp-actions is-single">
                   <Button className="primary-button" type="submit">
                     Simpan
