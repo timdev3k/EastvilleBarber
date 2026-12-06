@@ -255,7 +255,7 @@ export function ManualPage() {
       const lokal = promoList.find(
         (p) => p.kode.toUpperCase() === kode && p.berlakuSampai >= tanggal,
       )
-      const hasil = lokal ?? (await apiKasir.cekKode(kode))
+      const hasil = lokal ?? (await apiKasir.cekKode(kode, tanggal))
       setPromo({
         kode: hasil.kode,
         nama: hasil.nama,
@@ -286,7 +286,7 @@ export function ManualPage() {
     if (notaOk) setRingkasOpen(true)
   }
 
-  async function executeSave() {
+  async function executeSave(): Promise<boolean> {
     setSaving(true)
     try {
       const res = await apiTransaksi.manual({
@@ -324,8 +324,10 @@ export function ManualPage() {
       setNotaDiubah(false)
       setKapsterId("")
       setGabunganDari("tunai")
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menyimpan nota.")
+      return false
     } finally {
       setSaving(false)
     }
@@ -856,8 +858,8 @@ export function ManualPage() {
               disabled={!canSave}
               onClick={async () => {
                 setError("")
-                await executeSave()
-                setRingkasOpen(false)
+                const ok = await executeSave()
+                if (ok) setRingkasOpen(false)
               }}
             >
               {saving ? "Menyimpan…" : "Simpan Nota"}
