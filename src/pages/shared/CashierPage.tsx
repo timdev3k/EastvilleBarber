@@ -601,6 +601,7 @@ export function CashierPage({ currentUser, onNavigate }: {
     price: number
   } | null>(null)
   const [priceInput, setPriceInput] = useState("")
+  const [priceError, setPriceError] = useState("")
   const [method, setMethod] = useState<"Tunai" | "QRIS" | "Gabungan">(draft?.method ?? "Tunai")
   const [komisiLayanan, setKomisiLayanan] = useState<"Normal" | "OT">(draft?.komisiLayanan ?? "Normal")
   const [cash, setCash] = useState(draft?.cash ?? 0)
@@ -1161,7 +1162,7 @@ export function CashierPage({ currentUser, onNavigate }: {
 
   function openPriceModalForCatalog(item: CatalogItem) {
     if (!selectedBarber) {
-      alert("Pilih kapster terlebih dahulu sebelum memilih layanan.")
+      setPayError("Pilih kapster terlebih dahulu sebelum memilih layanan.")
       return
     }
     setPriceModal({
@@ -1171,6 +1172,7 @@ export function CashierPage({ currentUser, onNavigate }: {
       price: item.price,
     })
     setPriceInput(String(item.price))
+    setPriceError("")
   }
 
   function openPriceModalForCart(line: CartLine) {
@@ -1181,15 +1183,17 @@ export function CashierPage({ currentUser, onNavigate }: {
       price: line.price,
     })
     setPriceInput(String(line.price))
+    setPriceError("")
   }
 
   function handleSaveCustomPrice() {
     if (!priceModal) return
     const num = Number(priceInput.replace(/\D/g, "")) || 0
     if (num <= 0) {
-      alert("Harga harus lebih dari Rp 0.")
+      setPriceError("Harga harus lebih dari Rp 0.")
       return
     }
+    setPriceError("")
     if (priceModal.lineId) {
       setCart((c) =>
         c.map((x) =>
@@ -2309,6 +2313,7 @@ export function CashierPage({ currentUser, onNavigate }: {
                     onChange={(e) => {
                       const digits = e.target.value.replace(/\D/g, "")
                       setPriceInput(digits)
+                      if (priceError) setPriceError("")
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
@@ -2381,6 +2386,11 @@ export function CashierPage({ currentUser, onNavigate }: {
                   ))}
                 </div>
               </div>
+              {priceError && (
+                <div className="payment-result danger" role="alert" style={{ marginTop: 12 }}>
+                  <span>{priceError}</span>
+                </div>
+              )}
             </div>
 
             <footer>
