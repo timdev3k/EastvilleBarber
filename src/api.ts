@@ -25,8 +25,9 @@ export class ApiError extends Error {
 export function clearToken() {
   try {
     localStorage.removeItem(TOKEN_KEY)
-    // Draf Input Manual tidak boleh diwarisi pengguna berikutnya
+    // Draf Input Manual & cache pengeluaran lokal tidak boleh diwarisi pengguna berikutnya
     localStorage.removeItem("eastville_manual_draft")
+    localStorage.removeItem("eastville_pengeluaran_kasir")
     hapusPeriodeTersimpan()
   } catch {
     /* abaikan */
@@ -197,9 +198,10 @@ export const apiKasir = {
   verifikasiPin: (pin: string) =>
     api<{ valid: boolean }>("verifikasi-pin-otorisasi", { pin }),
   /** Cek kode diskon unik ke server. */
-  cekKode: (kode: string) =>
+  cekKode: (kode: string, tanggal?: string) =>
     api<{ kode: string; nama: string; persen: number; jenis?: "persen" | "nominal"; nilai?: number }>("cek-kode-diskon", {
       kode,
+      ...(tanggal ? { tanggal } : {}),
     }),
 }
 
