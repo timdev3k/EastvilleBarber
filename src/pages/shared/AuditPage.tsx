@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   CalendarPicker,
+  ErrorState,
   LoadingState,
 } from "../../components/common/UI"
 import { apiAudit, AuditLogRow, getToken } from "../../api"
@@ -244,7 +245,9 @@ const PAGE_SIZE = 50
 
 export function AuditPage() {
   const [realLogs, setRealLogs] = useState<AuditLogRow[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(() => Boolean(getToken()))
+  const [loadError, setLoadError] = useState("")
+  const [reloadKey, setReloadKey] = useState(0)
   const [periodeAudit, setModeAudit, setFilterDate] = usePeriodeTersimpan("audit")
   const filterDate = periodeAudit.tanggal
   const [filterAksi, setFilterAksi] = useState("Semua jenis aksi")
@@ -254,20 +257,27 @@ export function AuditPage() {
 
   useEffect(() => {
     if (!getToken()) return
+    let batal = false
     setLoading(true)
+    setLoadError("")
     apiAudit
       .list()
       .then((data) => {
-        setRealLogs(data || [])
+        if (!batal) setRealLogs(data || [])
       })
       .catch((err) => {
+        if (batal) return
         console.warn("Gagal memuat jejak audit backend:", err)
         setRealLogs(null)
+        setLoadError(err instanceof Error ? err.message : "Gagal memuat jejak audit.")
       })
       .finally(() => {
-        setLoading(false)
+        if (!batal) setLoading(false)
       })
-  }, [])
+    return () => {
+      batal = true
+    }
+  }, [reloadKey])
 
   const userList = useMemo(() => {
     if (!realLogs) return []
@@ -331,6 +341,26 @@ export function AuditPage() {
     observer.observe(el)
     return () => observer.disconnect()
   }, [hasMore])
+
+  if (Boolean(getToken()) && loading && realLogs === null) {
+    return (
+      <div className="content">
+        <LoadingState message="Memuat jejak audit..." />
+      </div>
+    )
+  }
+
+  if (Boolean(getToken()) && loadError && realLogs === null) {
+    return (
+      <div className="content">
+        <ErrorState
+          title="Jejak audit gagal dimuat"
+          message={loadError}
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="content audit-page-content fit-page">
