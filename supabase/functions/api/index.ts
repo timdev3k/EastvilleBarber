@@ -103,8 +103,8 @@ Deno.serve(async (req) => {
   try {
     const body = JSON.parse(await req.text())
     const aksi = String(body.action)
-    if (rute[aksi]) return balas(await rute[aksi](body))
-    const b = bisnis[aksi]
+    if (Object.hasOwn(rute, aksi)) return balas(await rute[aksi](body))
+    const b = Object.hasOwn(bisnis, aksi) ? bisnis[aksi] : undefined
     if (!b) return balas(gagal("Aksi tidak dikenal: " + aksi))
     const user = await penggunaDariToken(String(body.token ?? "").trim())
     if (!user || user.status !== "Aktif") return balas(gagal("Session tidak valid. Silakan login lagi.", "UNAUTHORIZED"))
