@@ -28,7 +28,8 @@ export async function cekKodeDiskon(kodeInput: string, subtotal: number, tanggal
 
 export async function cekKodeKasir(body: B) {
   const kode = normalKode(body.kode)
-  const cek = await cekKodeDiskon(kode, 1000000)
+  const tanggalAcuan = tanggalValid(body.tanggal) ? body.tanggal : undefined
+  const cek = await cekKodeDiskon(kode, 1000000, tanggalAcuan)
   if ("error" in cek) return gagal(cek.error!)
   const { data: semua } = await db.from("kode_diskon").select("*")
   const r = (semua ?? []).find((x) => normalKode(x.kode) === kode)!
