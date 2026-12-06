@@ -8,6 +8,7 @@ import { dokumenPengeluaran } from "../../utils/dokumenEkspor"
 import {
   Button,
   CalendarPicker,
+  ErrorState,
   LoadingState,
   rupiah,
 } from "../../components/common/UI"
@@ -51,8 +52,11 @@ function saveLocalExpenses(list: ExpenseRecord[]) {
 }
 
 export function PengeluaranKasir() {
-  const [daftar, setDaftar] = useState<ExpenseRecord[]>(() => loadLocalExpenses())
-  const [loading, setLoading] = useState(false)
+  const [daftar, setDaftar] = useState<ExpenseRecord[]>(() =>
+    getToken() ? [] : loadLocalExpenses(),
+  )
+  const [loading, setLoading] = useState(() => Boolean(getToken()))
+  const [loadError, setLoadError] = useState("")
 
   // Form input state
   const [tanggal, setTanggal] = useState(() => tanggalIsoLokal(new Date()))
@@ -72,6 +76,7 @@ export function PengeluaranKasir() {
   const [editKategori, setEditKategori] = useState<ExpenseRecord["category"]>("Perlengkapan")
   const [editKeterangan, setEditKeterangan] = useState("")
   const [editJumlah, setEditJumlah] = useState("")
+  const [editError, setEditError] = useState("")
   const [savingEdit, setSavingEdit] = useState(false)
   const [eksporOpen, setEksporOpen] = useState(false)
 
@@ -82,21 +87,19 @@ export function PengeluaranKasir() {
   async function muat() {
     if (!getToken()) {
       setDaftar(loadLocalExpenses())
+      setLoadError("")
+      setLoading(false)
       return
     }
     setLoading(true)
+    setLoadError("")
     try {
       const list = (await apiPengeluaran.list()) as ExpenseRecord[]
-      if (Array.isArray(list)) {
-        const locals = loadLocalExpenses()
-        const serverIds = new Set(list.map((r) => r.id))
-        const merged = [...locals.filter((r) => !serverIds.has(r.id)), ...list]
-        setDaftar(merged)
-      }
-    } catch {
-      // Jika server mengembalikan peran ditolak (mis. edge function di server ini belum update),
-      // tetap gunakan data lokal tanpa memblokir halaman
-      setDaftar(loadLocalExpenses())
+      setDaftar(Array.isArray(list) ? list : [])
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Gagal memuat data pengeluaran.",
+      )
     } finally {
       setLoading(false)
     }
@@ -114,33 +117,36 @@ export function PengeluaranKasir() {
     setSuccess("")
     setSaving(true)
 
-    const newRecord: ExpenseRecord = {
-      id: `exp-${Date.now()}`,
-      date: tanggal.slice(5),
-      dateIso: tanggal,
-      category: kategori,
-      description: keterangan.trim(),
-      amount: jumlahNum,
-      status: "Aktif",
-    }
-
+    const ketBersih = keterangan.trim()
     try {
-      await apiPengeluaran.create({
-        tanggal,
-        kategori,
-        deskripsi: keterangan.trim(),
-        jumlah: jumlahNum,
-      })
-      await muat()
-    } catch {
-      // Simpan lokal agar data tidak hilang bila backend menolak peran Kasir
-      const locals = [newRecord, ...loadLocalExpenses()]
-      saveLocalExpenses(locals)
-      setDaftar((prev) => [newRecord, ...prev.filter((r) => r.id !== newRecord.id)])
-    } finally {
-      setSuccess(`Pengeluaran "${keterangan.trim()}" sebesar ${rupiah(jumlahNum)} berhasil dicatat.`)
+      if (getToken()) {
+        await apiPengeluaran.create({
+          tanggal,
+          kategori,
+          deskripsi: ketBersih,
+          jumlah: jumlahNum,
+        })
+        await muat()
+      } else {
+        const newRecord: ExpenseRecord = {
+          id: `exp-${Date.now()}`,
+          date: tanggal.slice(5),
+          dateIso: tanggal,
+          category: kategori,
+          description: ketBersih,
+          amount: jumlahNum,
+          status: "Aktif",
+        }
+        const locals = [newRecord, ...loadLocalExpenses()]
+        saveLocalExpenses(locals)
+        setDaftar((prev) => [newRecord, ...prev.filter((r) => r.id !== newRecord.id)])
+      }
+      setSuccess(`Pengeluaran "${ketBersih}" sebesar ${rupiah(jumlahNum)} berhasil dicatat.`)
       setKeterangan("")
       setJumlah("")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mencatat pengeluaran.")
+    } finally {
       setSaving(false)
       simpanRef.current = false
     }
@@ -152,38 +158,46 @@ export function PengeluaranKasir() {
     setEditKategori(row.category)
     setEditKeterangan(row.description)
     setEditJumlah(new Intl.NumberFormat("id-ID").format(row.amount))
+    setEditError("")
   }
 
   async function handleSaveEdit(e: FormEvent) {
     e.preventDefault()
     if (!editingExpense || savingEdit) return
     const editNum = Number(editJumlah.replace(/\D/g, "")) || 0
-    if (!editNum || !editKeterangan.trim()) return
-
-    setSavingEdit(true)
-    const updated: ExpenseRecord = {
-      ...editingExpense,
-      dateIso: editTanggal,
-      category: editKategori,
-      description: editKeterangan.trim(),
-      amount: editNum,
+    if (!editNum || !editKeterangan.trim()) {
+      setEditError("Keterangan dan nominal wajib diisi.")
+      return
     }
 
+    setSavingEdit(true)
+    setEditError("")
     try {
-      await apiPengeluaran.update({
-        id: editingExpense.id,
-        tanggal: editTanggal,
-        kategori: editKategori,
-        deskripsi: editKeterangan.trim(),
-        jumlah: editNum,
-      })
-      await muat()
-    } catch {
-      const locals = loadLocalExpenses().map((r) => (r.id === updated.id ? updated : r))
-      saveLocalExpenses(locals)
-      setDaftar((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-    } finally {
+      if (getToken()) {
+        await apiPengeluaran.update({
+          id: editingExpense.id,
+          tanggal: editTanggal,
+          kategori: editKategori,
+          deskripsi: editKeterangan.trim(),
+          jumlah: editNum,
+        })
+        await muat()
+      } else {
+        const updated: ExpenseRecord = {
+          ...editingExpense,
+          dateIso: editTanggal,
+          category: editKategori,
+          description: editKeterangan.trim(),
+          amount: editNum,
+        }
+        const locals = loadLocalExpenses().map((r) => (r.id === updated.id ? updated : r))
+        saveLocalExpenses(locals)
+        setDaftar((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      }
       setEditingExpense(null)
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Gagal menyimpan perubahan.")
+    } finally {
       setSavingEdit(false)
     }
   }
@@ -191,37 +205,35 @@ export function PengeluaranKasir() {
   async function handleCancelConfirm(alasan: string) {
     if (!cancelId) return
     const id = cancelId
-    setCancelId(null)
-    try {
+    if (getToken()) {
       await apiPengeluaran.batalkan(id, alasan)
       await muat()
-    } catch {
-      const locals = loadLocalExpenses().map((r) =>
-        r.id === id ? { ...r, status: "BATAL" as const, cancelReason: alasan } : r,
-      )
-      saveLocalExpenses(locals)
-      setDaftar((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, status: "BATAL" as const, cancelReason: alasan } : r)),
-      )
+      return
     }
+    const locals = loadLocalExpenses().map((r) =>
+      r.id === id ? { ...r, status: "BATAL" as const, cancelReason: alasan } : r,
+    )
+    saveLocalExpenses(locals)
+    setDaftar((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, status: "BATAL" as const, cancelReason: alasan } : r)),
+    )
   }
 
   async function handleRestoreConfirm(alasan: string) {
     if (!restoreId) return
     const id = restoreId
-    setRestoreId(null)
-    try {
+    if (getToken()) {
       await apiPengeluaran.aktifkan(id, alasan)
       await muat()
-    } catch {
-      const locals = loadLocalExpenses().map((r) =>
-        r.id === id ? { ...r, status: "Aktif" as const, cancelReason: undefined } : r,
-      )
-      saveLocalExpenses(locals)
-      setDaftar((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, status: "Aktif" as const, cancelReason: undefined } : r)),
-      )
+      return
     }
+    const locals = loadLocalExpenses().map((r) =>
+      r.id === id ? { ...r, status: "Aktif" as const, cancelReason: undefined } : r,
+    )
+    saveLocalExpenses(locals)
+    setDaftar((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, status: "Aktif" as const, cancelReason: undefined } : r)),
+    )
   }
 
   const filteredExpenses = daftar
@@ -244,6 +256,18 @@ export function PengeluaranKasir() {
     return (
       <div className="content pengeluaran-kasir-page">
         <LoadingState message="Memuat data pengeluaran…" />
+      </div>
+    )
+  }
+
+  if (loadError && daftar.length === 0) {
+    return (
+      <div className="content pengeluaran-kasir-page">
+        <ErrorState
+          title="Data pengeluaran gagal dimuat"
+          message={loadError}
+          onRetry={() => void muat()}
+        />
       </div>
     )
   }
@@ -501,6 +525,12 @@ export function PengeluaranKasir() {
                   />
                 </div>
               </label>
+
+              {editError && (
+                <p className="absensi-error" role="alert">
+                  {editError}
+                </p>
+              )}
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
                 <Button className="secondary-button" onClick={() => setEditingExpense(null)} type="button">
