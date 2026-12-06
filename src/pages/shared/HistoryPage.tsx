@@ -764,7 +764,8 @@ function TransactionDetailBody({
           )}
           {(selected.voidBy || selected.voidTime) && (
             <small className="detail-void-meta">
-              Dibatalkan oleh {selected.barber || "Kapster"} · Kapster · {selected.voidTime ?? ""}
+              Dibatalkan oleh {selected.voidBy || "-"}
+              {selected.voidTime ? ` · ${selected.voidTime}` : ""}
             </small>
           )}
         </div>
@@ -1172,7 +1173,7 @@ export function HistoryPage({ currentUser, role }: {
       price: it.price,
       type: it.type,
       qty: it.qty,
-      barber: selected.barber,
+      barber: it.kapster || selected.barber,
     }))
     return (
       <ReceiptView
