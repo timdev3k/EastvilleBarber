@@ -233,6 +233,9 @@ export async function catatAbsensi(body: B) {
   const user = await wajibLogin(body.token)
   const tipe = body.tipe === "Pulang" ? "Pulang" : "Masuk"
   const fotoUrl = String(body.fotoUrl ?? "").trim()
+  if (fotoUrl && !/^data:image\/jpeg;base64,/.test(fotoUrl) && !/^https:\/\//i.test(fotoUrl)) {
+    return gagal("Format foto tidak valid.")
+  }
   const catatan = String(body.catatan ?? "").trim()
   const now = new Date(), tgl = tanggalIso(now), jam = jamHhmm(now)
   // Satu "Masuk" dan satu "Pulang" per hari; klik ganda atau kirim ulang tidak membuat catatan kembar.
@@ -362,7 +365,7 @@ export async function listAudit(body: B) {
   // sehingga tanggal lama tampil kosong padahal ada datanya.
   const data = await ambilSemua(() => {
     let q = db.from("audit_log").select("*").order("id", { ascending: false })
-    if (aksi && aksi !== "SEMUA") q = q.ilike("aksi", aksi)
+    if (aksi && aksi !== "SEMUA") q = q.ilike("aksi", aksi.replace(/[\\%_]/g, "\\$&"))
     if (tgl && tanggalValid(tgl)) {
       q = q.gte("waktu", new Date(tgl + "T00:00:00+07:00").toISOString()).lt("waktu", new Date(tgl + "T24:00:00+07:00").toISOString())
     }
