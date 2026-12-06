@@ -166,3 +166,19 @@ Deno.test("AUD-25 cekKodeKasir: mendukung tanggal acuan lampau untuk Input Manua
   const okLampau = await dsk.cekKodeKasir({ kode: "LAMA10", tanggal: "2026-11-04" }) as { success: boolean }
   assert.equal(okLampau.success, true, "masih berlaku pada tanggal nota manual 2026-11-04")
 })
+
+Deno.test("AUD-28 router index.ts: action '__proto__' dan 'constructor' ditolak bersih sebagai aksi tak dikenal", async () => {
+  await reset()
+  let handler: ((req: Request) => Promise<Response>) | null = null
+  ;(Deno as unknown as { serve: (fn: (req: Request) => Promise<Response>) => void }).serve = (fn) => { handler = fn }
+  await import("../functions/api/index.ts")
+  for (const act of ["__proto__", "constructor", "toString"]) {
+    const res = await handler!(new Request("http://local/api", {
+      method: "POST",
+      body: JSON.stringify({ action: act, token: T.owner }),
+    }))
+    const j = await res.json() as { success: boolean; error: string }
+    assert.equal(j.success, false)
+    assert.match(j.error, /Aksi tidak dikenal/, act)
+  }
+})
