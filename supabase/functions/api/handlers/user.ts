@@ -75,6 +75,7 @@ export async function updateUser(body: Record<string, string>) {
   if (!id) return gagal("ID user wajib diisi.")
   if (!nama) return gagal("Nama lengkap wajib diisi.")
   if (!username) return gagal("Username wajib diisi.")
+  if (!/^[a-z0-9._-]+$/.test(username)) return gagal("Username hanya boleh huruf, angka, titik, garis bawah, dan strip (tanpa spasi).")
   if (!ROLE_VALID.includes(role)) return gagal("Peran tidak valid.")
   if (newPin && !enam(newPin)) return gagal("PIN baru harus 6 digit angka.")
 
