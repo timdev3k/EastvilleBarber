@@ -172,9 +172,10 @@ export function TeamPage({ currentUser, role, title }: {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!nama.trim() || !username.trim()) {
-      alert("Mohon lengkapi nama dan username.")
+      setFormError("Mohon lengkapi nama dan username.")
       return
     }
+    setFormError("")
 
     try {
       if (editingId) {
@@ -335,7 +336,9 @@ export function TeamPage({ currentUser, role, title }: {
               <i>{x.role}</i>
               {isOwner && x.role === "Kapster" && (
                 <i className="role-komisi">
-                  Komisi 40% atau 50%
+                  {komisiMap[x.id] !== undefined
+                    ? `Komisi ${komisiMap[x.id]}%`
+                    : "Komisi 40% atau 50%"}
                 </i>
               )}
             </div>
