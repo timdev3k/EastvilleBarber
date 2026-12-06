@@ -33,6 +33,21 @@ function komisiProduk(p: B, qty: number) {
   return perUnit * qty
 }
 
+function isStartFromLayanan(l: B): boolean {
+  if (Boolean(l.custom_price)) return true
+  const n = String(l.nama ?? "").toLowerCase()
+  return (
+    n.includes("start from") ||
+    n.includes("mulai dari") ||
+    n.includes("basic color") ||
+    n.includes("fashion color") ||
+    n.includes("highlights color") ||
+    n.includes("highlight") ||
+    n.includes("conrow") ||
+    n.includes("cornrow")
+  )
+}
+
 async function buatTransaksi(body: B, user: Pengguna, manual: boolean) {
   const items: B[] = body.items || []
   if (!items.length) return gagal("Keranjang kosong.")
@@ -64,8 +79,13 @@ async function buatTransaksi(body: B, user: Pengguna, manual: boolean) {
     if (tgl > tanggalIso()) return gagal("Tanggal tidak boleh di masa depan.")
     notaBuku = String(body.nomorNota ?? "").trim().toUpperCase()
     if (notaBuku.length < 3) return gagal("Nomor nota dari buku wajib diisi.")
-    const { data: pakai } = await db.from("transaksi").select("id").or(`id.eq.${notaBuku},nota_buku.eq.${notaBuku}`).limit(1)
-    if (pakai?.length) return gagal("Nomor nota sudah dipakai.")
+    if (!/^[A-Z0-9._/-]{3,40}$/.test(notaBuku))
+      return gagal("Nomor nota hanya boleh huruf, angka, titik, garis miring, garis bawah, atau strip (3-40 karakter).")
+    const [{ data: pakaiId }, { data: pakaiNota }] = await Promise.all([
+      db.from("transaksi").select("id").eq("id", notaBuku).limit(1),
+      db.from("transaksi").select("id").eq("nota_buku", notaBuku).limit(1),
+    ])
+    if (pakaiId?.length || pakaiNota?.length) return gagal("Nomor nota sudah dipakai.")
     now = new Date(`${tgl}T${jamIn.padStart(5, "0")}:00+07:00`)
   }
   // Kasir POS: kapster pada tiap item wajib sudah absen Hadir hari ini (Input Manual untuk tanggal lampau dikecualikan).
@@ -102,7 +122,13 @@ async function buatTransaksi(body: B, user: Pengguna, manual: boolean) {
       const l = layananMap.get(String(it.refId))
       if (!l || l.status !== "Aktif") return gagal("Layanan tidak tersedia.")
       const customHarga = it.harga !== undefined && it.harga !== null ? Number(it.harga) : null
-      const hargaSatuan = (customHarga !== null && !isNaN(customHarga) && customHarga > 0)
+      const hargaSatuan = (
+        isStartFromLayanan(l) &&
+        customHarga !== null &&
+        Number.isFinite(customHarga) &&
+        customHarga > 0 &&
+        customHarga <= 1_000_000_000
+      )
         ? Math.round(customHarga)
         : Number(l.harga)
       const hargaL = hargaSatuan * qty
@@ -146,6 +172,10 @@ async function buatTransaksi(body: B, user: Pengguna, manual: boolean) {
   const alasanGratis = String(body.alasan ?? "").trim()
   if (gratis) {
     if (!alasanGratis) return gagal("Alasan transaksi gratis wajib diisi.")
+    if (diskon < subtotal && user.role === "Kasir") {
+      const salahPin = await cekPinOtorisasi(user, body.pinOtorisasi)
+      if (salahPin) return gagal(salahPin)
+    }
     diskon = subtotal
   }
   const total = subtotal - diskon
@@ -351,20 +381,41 @@ export async function updateTransaksi(body: B, user: Pengguna) {
     const it = items[i]
     const qty = toInt(it.qty)
     if (qty < 1) return gagal("Qty tidak valid.")
-    const namaKapster = kapsterMap.get(it.kapsterId) || it.kapster
-    if (!namaKapster) return gagal(`Kapster tidak ditemukan untuk item ke-${i + 1}.`)
-    const kapsterId = it.kapsterId || [...kapsterMap.entries()].find(([, v]) => v === namaKapster)?.[0] || ""
+    const rawKapId = String(it.kapsterId ?? "").trim()
+    let kapsterId = ""
+    let namaKapster = ""
+    if (rawKapId) {
+      const found = kapsterMap.get(rawKapId)
+      if (!found) return gagal(`Kapster tidak ditemukan untuk item ke-${i + 1}.`)
+      kapsterId = rawKapId
+      namaKapster = found
+    } else {
+      const targetNama = String(it.kapster ?? "").trim()
+      const byName = [...kapsterMap.entries()].find(([, v]) => v === targetNama)
+      if (!byName) return gagal(`Kapster tidak ditemukan untuk item ke-${i + 1}.`)
+      kapsterId = byName[0]
+      namaKapster = byName[1]
+    }
 
     const tipe = it.tipe || it.type
     if (tipe === "Layanan") {
       const l = layananMap.get(String(it.refId || it.ref_id || "")) || (lay ?? []).find((x: B) => x.nama === it.nama || x.nama === it.name)
       if (!l || l.status !== "Aktif") return gagal(`Layanan ${it.nama || it.name || ""} tidak tersedia.`)
-      const hargaL = Number(l.harga) * qty
+      const rawHarga = it.harga !== undefined && it.harga !== null ? Number(it.harga) : Number(it.price)
+      const hargaSatuan = (
+        isStartFromLayanan(l) &&
+        Number.isFinite(rawHarga) &&
+        rawHarga > 0 &&
+        rawHarga <= 1_000_000_000
+      )
+        ? Math.round(rawHarga)
+        : Number(l.harga)
+      const hargaL = hargaSatuan * qty
       const persenL = lembur ? peng.komisi_lembur
         : override[kapsterId] !== undefined ? override[kapsterId] : peng.komisi_default
       const kom = Math.round((hargaL * persenL) / 100)
       subtotal += hargaL; komisiTotal += kom
-      lines.push({ tipe: "Layanan", ref_id: String(l.id), nama: l.nama, qty, harga: Number(l.harga),
+      lines.push({ tipe: "Layanan", ref_id: String(l.id), nama: l.nama, qty, harga: hargaSatuan,
         kapster_id: kapsterId, kapster: namaKapster, komisi: kom, komisi_persen: persenL })
     } else if (tipe === "Produk") {
       const p = produkMap.get(String(it.refId || it.ref_id || "")) || (prod ?? []).find((x: B) => x.nama === it.nama || x.nama === it.name)
@@ -393,6 +444,7 @@ export async function updateTransaksi(body: B, user: Pengguna) {
   const metode = body.metode || t.metode
   let tunai = toInt(body.bayarTunai ?? t.bayar_tunai)
   let qris = toInt(body.bayarQris ?? t.bayar_qris)
+  if (tunai < 0 || qris < 0) return gagal("Nominal pembayaran tidak valid.")
   if (metode === "Tunai") {
     tunai = Math.max(total, toInt(body.bayarTunai ?? total))
     qris = 0
